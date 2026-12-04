@@ -185,7 +185,8 @@ test('isolated role ablation, source memory comparison, and validation-backed po
     const runner = join(root, 'executor.mjs')
     await writeFile(runner, `
 import { execFileSync } from 'node:child_process'
-import { mkdir, readFile, appendFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, appendFile, writeFile, readdir } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
 const stateFile = 'run/or-all/state.json'
@@ -209,15 +210,29 @@ if (prompt.includes('only the confirm operation')) {
   cli('bind', JSON.stringify(receipt(state.retained.providers)))
   const variant = round.variants.find(item => item.id === round.screen.trial)
   const actual = receipt(variant?.providers ?? state.retained.providers)
-  const args = cli('open', variant ? 'trial' : 'incumbent', '1', JSON.stringify(actual))
-  if (args.candidates !== 1) throw new Error('wrong chunk size')
-  const id = 'c' + String(state.spent + 1).padStart(6, '0')
-  await mkdir('run/candidates/' + id)
+  const limit = round.screen.limit
+  const args = cli('open', variant ? 'trial' : 'incumbent', String(limit), JSON.stringify(actual))
+  if (args.candidates !== limit) throw new Error('wrong chunk size')
+  if (process.cwd().includes('memory-evolution-output')) {
+    const panel = dirname(process.cwd())
+    const marker = '.' + round.round + '.scoring'
+    await writeFile(join(panel, basename(process.cwd()) + marker), '')
+    const deadline = Date.now() + 5000
+    while ((await readdir(panel)).filter(name => name.endsWith(marker)).length < 2) {
+      if (Date.now() >= deadline) throw new Error('The validation arms must overlap while scoring')
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+  }
   await mkdir('run/evals', { recursive: true })
-  const memoryMode = process.cwd().includes('memory-evolution-output')
-  const fitness = memoryMode ? (variant?.parentPolicy?.uniformShare === 0.6 ? 10 : 0.5) : state.spent + 1
-  await appendFile('run/population.jsonl', JSON.stringify({ id, fitness, survival: 'yes' }) + '\\n')
-  await writeFile('run/evals/' + id + '.json', JSON.stringify({ metrics: { cycles: 1000 - fitness } }))
+  const memoryMode = process.cwd().includes('memory-evolution-output') || process.cwd().includes('memory-ablation-output')
+  const firstLookTies = process.cwd().includes('memory-evolution-output-extend') && state.spent === 1
+  const fitness = memoryMode ? (!firstLookTies && variant?.parentPolicy?.uniformShare === 0.6 ? 10 : 0.5) : state.spent + 1
+  for (let offset = 1; offset <= limit; offset += 1) {
+    const id = 'c' + String(state.spent + offset).padStart(6, '0')
+    await mkdir('run/candidates/' + id)
+    await appendFile('run/population.jsonl', JSON.stringify({ id, fitness, survival: 'yes' }) + '\\n')
+    await writeFile('run/evals/' + id + '.json', JSON.stringify({ metrics: { cycles: 1000 - fitness } }))
+  }
   cli('observe', JSON.stringify({ ...actual, outcome: 'Scored fixture' }))
 }
 `)
@@ -268,12 +283,36 @@ if (prompt.includes('only the confirm operation')) {
     assert.deepEqual(experiments.recent.decisions[0].memoryAccess.displayedIds, [2, 1])
     assert.equal(experiments.state.decisions[0].memoryAccess.policy.mode, 'state')
 
+    await writeFile(memoryConfigPath, JSON.stringify({ ...memoryConfig, output: 'over-budget', evolutionBudget: 4 }))
+    await assert.rejects(exec(process.execPath, [memoryEntry, memoryConfigPath, 'evolve']), /needs 5 paired budget units but evolutionBudget is 4/)
+    await writeFile(memoryConfigPath, JSON.stringify({ ...memoryConfig, output: 'no-diagnosis' }))
+    await exec(process.execPath, [memoryEntry, memoryConfigPath, 'evolve'])
+    const noDiagnosis = JSON.parse(await readFile(join(root, 'no-diagnosis', 'summary.json')))
+    assert.equal(noDiagnosis.status, 'no_diagnosed_variant')
+    assert.equal(noDiagnosis.candidateEvaluations, 0)
+
+    const devHistory = join(memoryConfig.output, 'ablation', '1', 'state')
+    const offline = { ...memoryConfig, output: 'offline', development: [devHistory], validation: [], runner: undefined, decision: undefined }
+    await writeFile(memoryConfigPath, JSON.stringify(offline))
+    await exec(process.execPath, [memoryEntry, memoryConfigPath, 'evolve'])
+    const diagnosis = JSON.parse(await readFile(join(root, 'offline', 'summary.json')))
+    assert.equal(diagnosis.status, 'awaiting_validation')
+    assert.equal(diagnosis.candidateEvaluations, 0)
+    assert.equal(diagnosis.selected.policy.contrast, true)
+
     const evolutionOutput = 'memory-evolution-output'
-    await writeFile(memoryConfigPath, JSON.stringify({ ...memoryConfig, output: evolutionOutput }))
+    await writeFile(memoryConfigPath, JSON.stringify({ ...memoryConfig, development: [devHistory], output: evolutionOutput, roundCandidates: 10 }))
     await exec(process.execPath, [memoryEntry, memoryConfigPath, 'evolve'])
     const evolution = JSON.parse(await readFile(join(root, evolutionOutput, 'summary.json')))
     assert.equal(evolution.status, 'validated')
-    assert.equal(evolution.candidateEvaluations, 4)
+    assert.equal(evolution.evolutionBudget, 10)
+    assert.equal(evolution.plannedValidationSpend, 5)
+    assert.equal(evolution.candidateBudgetUsed, 5)
+    assert.equal(evolution.candidateEvaluations, 10)
+    assert.deepEqual(Object.values(evolution.stages.validation[0].arms).map(arm => arm.metrics.candidates), [5, 5])
+    assert.equal(evolution.developmentCandidateEvaluations, 0)
+    assert.deepEqual(Object.keys(evolution.stages), ['validation'])
+    assert.equal(evolution.validationAtFirstLook.decision, 'candidate_better')
     assert.equal(evolution.validation[0].runId,
       JSON.parse(await readFile(join(validation, 'run', 'or-all', 'state.json'))).runId)
     const use = await warmup(join(root, 'deployment'), { memorySource: archivePath })
@@ -283,6 +322,34 @@ if (prompt.includes('only the confirm operation')) {
     const proposer = JSON.parse((await use('proposer')).stdout)
     assert.equal(proposer.memoryAccess.policy.contrast, true)
     assert.deepEqual(proposer.memoryAccess.displayedIds, [1, 2])
+
+    const extendOutput = 'memory-evolution-output-extend'
+    const extendConfig = { ...memoryConfig, development: [devHistory], output: extendOutput, roundCandidates: 10 }
+    await writeFile(memoryConfigPath, JSON.stringify(extendConfig))
+    await exec(process.execPath, [memoryEntry, memoryConfigPath, 'evolve'])
+    const extended = JSON.parse(await readFile(join(root, extendOutput, 'summary.json')))
+    assert.equal(extended.validationAtFirstLook.decision, 'insufficient_evidence')
+    assert.equal(extended.extension, 'continued')
+    assert.equal(extended.validationDecision, 'candidate_better')
+    assert.equal(extended.status, 'validated')
+    assert.equal(extended.candidateBudgetUsed, 10)
+    assert.equal(extended.candidateEvaluations, 20)
+    assert.equal(extended.stages.validationExtension[0].candidateEvaluations, 10)
+    for (const name of ['incumbent', 'candidate']) {
+      const arm = extended.stages.validationExtension[0].arms[name]
+      assert.deepEqual(arm.decisions.map(item => item.candidates), [5, 5])
+      assert.equal(arm.metrics.candidates, 10)
+    }
+
+    const cappedOutput = 'memory-evolution-output-extend-capped'
+    await writeFile(memoryConfigPath, JSON.stringify({ ...extendConfig, output: cappedOutput, evolutionBudget: 5 }))
+    await exec(process.execPath, [memoryEntry, memoryConfigPath, 'evolve'])
+    const capped = JSON.parse(await readFile(join(root, cappedOutput, 'summary.json')))
+    assert.equal(capped.status, 'insufficient_evidence')
+    assert.equal(capped.extension, 'insufficient_budget')
+    assert.equal(capped.candidateBudgetUsed, 5)
+    assert.equal(capped.candidateEvaluations, 10)
+    await assert.rejects(readFile(join(root, cappedOutput, 'promotion.json')), { code: 'ENOENT' })
   } finally {
     server.close()
     await rm(root, { recursive: true, force: true, maxRetries: 3 })

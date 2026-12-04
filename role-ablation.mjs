@@ -162,19 +162,24 @@ export async function runRoleAblation(options) {
     return results
   }
 
-  const result = { status: 'completed', checkpoint, checkpointCandidates: initial.spent, checkpointRounds: initial.rounds.length,
-    diagnosisId: diagnosis?.id, candidatesPerArm: config.extraCandidates,
-    decisionModel: config.direction1.decisionModel ?? config.model, arms: {} }
-  for (const arm of memoryExperiment?.arms ?? arms) {
+  async function executeArm(arm) {
     const dir = join(root, arm.name)
-    const start = await cloneCheckpoint(checkpoint, dir, config.extraCandidates)
+    const resumed = memoryExperiment?.resume
+    const start = resumed ? initial : await cloneCheckpoint(checkpoint, dir, config.extraCandidates)
     const ceiling = start.spent + config.extraCandidates
-    let current = start
+    let current = resumed ? await stateOf(dir) : start
     let saved
-    const decisions = []
-    const report = memoryExperiment ? { policy: arm.policy, decisions }
-      : { visibility: { proposer: arm.proposer, selector: arm.selector }, decisions }
-    result.arms[arm.name] = report
+    const reportPath = join(dir, 'decisions.json')
+    const report = resumed ? JSON.parse(await readFile(reportPath, 'utf8')) : memoryExperiment
+      ? { policy: arm.policy, decisions: [] }
+      : { visibility: { proposer: arm.proposer, selector: arm.selector }, decisions: [] }
+    const { decisions } = report
+    if (resumed) {
+      assert(current.runId === initial.runId && !current.pending && !current.proposerReviewed && !current.finalized
+        && JSON.stringify(report.policy) === JSON.stringify(arm.policy)
+        && current.spent === start.spent + report.metrics.candidates && current.spent < ceiling && ceiling <= 100,
+      'Continue from a confirmed arm with matching policy and enough remaining candidate budget.')
+    }
     while (current.spent < ceiling) {
       const room = Math.min(config.roundCandidates, ceiling - current.spent)
       const rows = await readPopulation(join(dir, 'run'))
@@ -225,14 +230,31 @@ export async function runRoleAblation(options) {
         improved: merit(measured.bestAfter?.fitness ?? 0) > merit(measured.bestBefore?.fitness ?? 0),
         ...(view ? { memoryAccess: { ...view.audit, citedIds: [...new Set(citedIds)] } } : {}),
       })
-      await save(join(dir, 'decisions.json'), report)
+      await save(reportPath, report)
     }
     report.metrics = await evaluateMetrics(dir, start, current)
     if (saved) report.replay = {
       candidatesPerArm: saved.cap, uniformShare: saved.share, candidateOffset: saved.candidateOffset,
       originalAssessment: saved.assessment, results: await replay(saved, saved.share, saved.cap),
     }
-    await save(join(dir, 'decisions.json'), report)
+    await save(reportPath, report)
+    return [arm.name, report]
   }
-  return result
+
+  const chosenArms = memoryExperiment?.arms ?? arms
+  const reports = []
+  if (memoryExperiment?.parallel) {
+    const settled = await Promise.allSettled(chosenArms.map(executeArm))
+    const failures = settled.flatMap((item, index) => item.status === 'rejected'
+      ? [`${chosenArms[index].name}: ${item.reason?.message ?? item.reason}`] : [])
+    if (failures.length) throw new Error(failures.join('\n'))
+    reports.push(...settled.map(item => item.value))
+  } else {
+    for (const arm of chosenArms) reports.push(await executeArm(arm))
+  }
+  return {
+    status: 'completed', checkpoint, checkpointCandidates: initial.spent, checkpointRounds: initial.rounds.length,
+    diagnosisId: diagnosis?.id, candidatesPerArm: config.extraCandidates,
+    decisionModel: config.direction1.decisionModel ?? config.model, arms: Object.fromEntries(reports),
+  }
 }

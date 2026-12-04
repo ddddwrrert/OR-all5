@@ -1,6 +1,6 @@
 # OR-all5
 
-OR-all5 combines SIM and memory-policy evolution. SIM records scored trials and scoped diagnosis revisions. The proposer reads a view of source SIM selected by the active memory policy. The outer loop compares policies on development checkpoints and checks the selected policy on independent validation checkpoints. See the [detailed flowchart](figures/or-all5-cycle-detailed.png) and [memory experiments](MEMORY.md).
+OR-all5 combines SIM and memory-policy evolution. SIM records scored trials and scoped diagnosis revisions. The proposer reads a view of source SIM selected by the active memory policy. The outer loop uses existing trial history to propose one policy and checks it with a short, budgeted comparison. See the [detailed flowchart](figures/or-all5-cycle-detailed.png) and [memory experiments](MEMORY.md).
 
 Organon is a self-improving agent for evolutionary program search. It runs an evolutionary search over candidate programs, analyzes how the search is progressing, and revises the search's own mechanisms (how parents are selected, how variations are produced, how candidates are evaluated and which survive) while the run continues, without losing the population or its history.
 

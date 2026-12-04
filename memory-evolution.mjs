@@ -2,8 +2,9 @@ import { mkdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cloneCheckpoint, metrics, run, save, stateOf, stripPaths } from './experiment.mjs'
-import { defaultMemoryPolicy, memoryBankId, memoryCertificate, memoryPolicyId, memoryView, parseMemoryPolicy,
-  passingComparison, policyVariants, searchContext } from './memory-policy.mjs'
+import { defaultMemoryPolicy, diagnoseMemoryPolicy, memoryBankId, memoryCertificate, memoryPolicyId, memoryView,
+  parseMemoryPolicy, passingComparison, searchContext } from './memory-policy.mjs'
+import { candidateOrdinals } from './plugins/dsh-evolve-loop/src/candidates.js'
 import { readPopulation } from './plugins/dsh-evolve-loop/src/population.js'
 import { runRoleAblation } from './role-ablation.mjs'
 
@@ -19,13 +20,16 @@ async function checkpoints(paths, base, extra) {
   return Promise.all(paths.map(async item => {
     const path = await realpath(resolve(base, item))
     const state = await stateOf(path)
-    assert(state.schema === 'or-all5-shared-v1' && state.runId && state.rounds.length && !state.pending
-      && !state.finalized && !state.proposerReviewed && state.retained.parentPolicy && state.retained.snapshot,
-    'Use confirmed, unfinished OR-all5 runs with managed parent selection.')
+    assert(state.schema === 'or-all5-shared-v1' && state.runId && state.rounds.length,
+      'Use OR-all5 runs with confirmed rounds.')
+    const scope = { ...state.config, taskName: state.taskName }
+    if (extra === 0) return { path, runId: state.runId, scope, rounds: state.rounds }
+    assert(!state.pending && !state.finalized && !state.proposerReviewed && state.retained.parentPolicy && state.retained.snapshot,
+      'Use a confirmed, unfinished OR-all5 checkpoint with managed parent selection for a live comparison.')
     assert(state.inheritedMemoryCount === 0 && state.spent + extra <= 100,
       'Checkpoints need to start without source SIM and retain enough candidate budget.')
     const context = searchContext(state, await readPopulation(join(path, 'run')), state.taskName)
-    return { path, runId: state.runId, scope: { ...state.config, taskName: state.taskName }, phase: context.phase }
+    return { path, runId: state.runId, scope, phase: context.phase, remaining: 100 - state.spent }
   }))
 }
 
@@ -35,25 +39,44 @@ function panelComparison(panel, baseline, candidate) {
   }))
 }
 
-function meanGain(rows) {
-  return rows.reduce((sum, row) => sum + row.incumbentCycles - row.candidateCycles, 0) / rows.length
+function validationDecision(comparison, minimum) {
+  if (passingComparison(comparison, minimum)) return 'candidate_better'
+  const reversed = comparison.map(row => ({ ...row, incumbentCycles: row.candidateCycles, candidateCycles: row.incumbentCycles }))
+  return passingComparison(reversed, minimum) ? 'incumbent_better' : 'insufficient_evidence'
 }
 
 async function main() {
   const [file, mode = 'ablation'] = process.argv.slice(2)
   assert(file && ['ablation', 'evolve'].includes(mode), 'Usage: node memory-evolution.mjs memory-experiment.json [ablation|evolve]')
   const base = dirname(resolve(file))
-  const config = { extraCandidates: 30, roundCandidates: 10, minimumImprovement: 0, ...await read(resolve(file)) }
-  assert(typeof config.output === 'string' && typeof config.sourceSim === 'string' && typeof config.model === 'string'
-    && Array.isArray(config.runner) && config.runner.length && config.runner.every(arg => typeof arg === 'string' && arg)
-    && typeof config.decision?.decisionEndpoint === 'string', 'Set sourceSim, output, model, runner and decision.decisionEndpoint.')
-  assert(Number.isSafeInteger(config.extraCandidates) && config.extraCandidates > 0 && config.extraCandidates < 100
-    && Number.isSafeInteger(config.roundCandidates) && config.roundCandidates > 0 && config.roundCandidates <= 100
-    && Number.isFinite(config.minimumImprovement) && config.minimumImprovement >= 0, 'Invalid comparison budget or threshold.')
+  const config = { extraCandidates: 30, roundCandidates: 10, validationCandidates: 5, evolutionBudget: 10,
+    minimumImprovement: 0, ...await read(resolve(file)) }
+  assert(typeof config.output === 'string' && typeof config.sourceSim === 'string' && typeof config.model === 'string',
+    'Set sourceSim, output and model.')
+  const evolving = mode === 'evolve'
+  const perArm = evolving ? config.validationCandidates : config.extraCandidates
+  const maxPerArm = evolving ? (config.validationMaxCandidates ?? Math.max(10, perArm)) : perArm
+  assert(Number.isSafeInteger(perArm) && perArm > 0 && perArm < 100
+    && Number.isSafeInteger(maxPerArm) && maxPerArm >= perArm && maxPerArm < 100
+    && Number.isSafeInteger(config.roundCandidates) && config.roundCandidates > 0 && config.roundCandidates <= 100,
+  'Invalid per-arm or per-round candidate budget.')
+  const validationPaths = evolving ? (config.validation ?? []) : []
+  assert(Array.isArray(validationPaths), 'validation must be an array of checkpoint paths.')
+  const plannedValidationSpend = validationPaths.length * perArm
+  if (evolving) {
+    assert(Number.isSafeInteger(config.evolutionBudget) && config.evolutionBudget >= 0
+      && Number.isFinite(config.minimumImprovement) && config.minimumImprovement >= 0, 'Invalid evolution budget or threshold.')
+    assert(plannedValidationSpend <= config.evolutionBudget,
+      `Validation needs ${plannedValidationSpend} paired budget units but evolutionBudget is ${config.evolutionBudget}.`)
+  }
+  if (!evolving || validationPaths.length) {
+    assert(Array.isArray(config.runner) && config.runner.length && config.runner.every(arg => typeof arg === 'string' && arg)
+      && typeof config.decision?.decisionEndpoint === 'string', 'Set runner and decision.decisionEndpoint for live comparisons.')
+  }
   const incumbent = parseMemoryPolicy(config.incumbent ?? defaultMemoryPolicy)
   assert(incumbent.mode === 'state', 'The memory experiment uses a state-based incumbent policy.')
-  const development = await checkpoints(config.development, base, config.extraCandidates)
-  const validation = mode === 'evolve' ? await checkpoints(config.validation, base, config.extraCandidates) : []
+  const development = await checkpoints(config.development, base, evolving ? 0 : perArm)
+  const validation = validationPaths.length ? await checkpoints(validationPaths, base, perArm) : []
   const all = [...development, ...validation]
   const scope = development[0].scope
   assert(new Set(all.map(item => item.runId)).size === all.length && all.every(item =>
@@ -63,33 +86,53 @@ async function main() {
   const bank = stripPaths(source.memory)
   assert(Array.isArray(bank) && bank.length > 0, 'sourceSim needs a nonempty memory array.')
   assert(bank.every(entry => !entry.interface || entry.interface === scope.interface), 'Source SIM has an incompatible interface.')
-  assert(!all.some(item => item.runId === source.originRunId), 'The source SIM must come from a separate run.')
+  assert(!(evolving ? validation : development).some(item => item.runId === source.originRunId),
+    'Source SIM must come from a separate run from the live comparison checkpoints.')
   memoryView(bank, scope, { mode: 'full' })
   const archiveId = memoryBankId(bank)
 
   const output = resolve(base, config.output)
   await mkdir(output)
   const summaryPath = join(output, 'summary.json')
-  const summary = { mode, scope, archiveId, candidateBudgetPerArm: config.extraCandidates, roundCandidateCap: config.roundCandidates,
-    minimumImprovement: config.minimumImprovement, candidateEvaluations: 0, stages: {} }
+  const roundCandidateCap = Math.min(config.roundCandidates, Math.max(perArm, maxPerArm - perArm))
+  const summary = { mode, scope, archiveId, candidateBudgetPerArm: perArm, roundCandidateCap,
+    ...(evolving ? { evolutionBudget: config.evolutionBudget, plannedValidationSpend, validationMaxCandidates: maxPerArm,
+      developmentCandidateEvaluations: 0 } : {}),
+    minimumImprovement: config.minimumImprovement, candidateBudgetUsed: 0, candidateEvaluations: 0, stages: {} }
   const record = () => save(summaryPath, summary)
 
-  async function evaluate(stage, panel, arms) {
-    const root = join(output, stage)
-    await mkdir(root)
+  async function evaluate(stage, panel, arms, { target = perArm, resumeFrom } = {}) {
+    const root = join(output, resumeFrom ?? stage)
+    if (!resumeFrom) await mkdir(root)
     const reports = []
     summary.stages[stage] = reports
     for (const [index, item] of panel.entries()) {
       const dir = join(root, String(index + 1))
-      await mkdir(dir)
-      const results = await runRoleAblation({
-        kit, root: dir, checkpoint: item.path, config: { ...config, direction1: { ...config.decision, replayCandidates: 0 } },
-        shared: [], cloneCheckpoint, run, stateOf, save, evaluateMetrics: metrics, stripPaths,
-        memoryExperiment: { bank, arms },
-      })
-      reports.push({ ...results, runId: item.runId, phase: item.phase })
-      summary.candidateEvaluations += Object.values(results.arms).reduce((sum, arm) => sum + arm.metrics.candidates, 0)
-      await record()
+      if (!resumeFrom) await mkdir(dir)
+      const beforeByArm = await Promise.all(arms.map(async ({ name }) => new Set(await candidateOrdinals(
+        join(resumeFrom ? join(dir, name) : item.path, 'run'),
+      ))))
+      let results
+      try {
+        results = await runRoleAblation({
+          kit, root: dir, checkpoint: item.path,
+          config: { ...config, extraCandidates: target, direction1: { ...config.decision, replayCandidates: 0 } },
+          shared: [], cloneCheckpoint, run, stateOf, save, evaluateMetrics: metrics, stripPaths,
+          memoryExperiment: { bank, arms, parallel: evolving, resume: Boolean(resumeFrom) },
+        })
+      } finally {
+        // Count attempted allocations even if a runner stopped before returning its score.
+        const allocations = await Promise.all(arms.map(async ({ name }, armIndex) => {
+          const ordinals = await candidateOrdinals(join(dir, name, 'run'))
+          return ordinals.filter(ordinal => ordinal > 0 && !beforeByArm[armIndex].has(ordinal)).length
+        }))
+        const candidateEvaluations = allocations.reduce((sum, count) => sum + count, 0)
+        const candidateBudgetUsed = evolving ? Math.max(...allocations) : candidateEvaluations
+        summary.candidateEvaluations += candidateEvaluations
+        summary.candidateBudgetUsed += candidateBudgetUsed
+        if (results) reports.push({ ...results, runId: item.runId, phase: item.phase, candidateBudgetUsed, candidateEvaluations })
+        await record()
+      }
     }
     return reports
   }
@@ -106,35 +149,53 @@ async function main() {
       return
     }
 
-    const initial = await evaluate('development-incumbent', development, [{ name: 'incumbent', policy: incumbent }])
-    const observations = initial.map(item => ({ decisions: item.arms.incumbent.decisions.map(decision => ({ ...decision, checkpoint: item.runId })) }))
-    const variants = policyVariants(incumbent, observations).map((policy, index) => ({ name: `variant-${index + 1}`, policy }))
-    if (!variants.length) {
+    const diagnosis = diagnoseMemoryPolicy(incumbent, development, bank)
+    if (!diagnosis) {
       summary.status = 'no_diagnosed_variant'
       return
     }
-    const trials = await evaluate('development-variants', development, variants)
-    const panel = initial.map((item, index) => ({ ...item, arms: { ...item.arms, ...trials[index].arms } }))
-    summary.developmentComparisons = Object.fromEntries(variants.map(variant => [variant.name, panelComparison(panel, 'incumbent', variant.name)]))
-    const eligible = variants.filter(variant => passingComparison(summary.developmentComparisons[variant.name], config.minimumImprovement))
-    eligible.sort((a, b) => meanGain(summary.developmentComparisons[b.name]) - meanGain(summary.developmentComparisons[a.name]))
-    const winner = eligible[0]
-    if (!winner) {
-      summary.status = 'no_development_gain'
+    summary.selected = diagnosis
+    const contexts = development.flatMap(item => item.rounds.map(round => round.memoryAccess?.context).filter(Boolean))
+    if (contexts.length && contexts.every(context => {
+      const before = memoryView(bank, context, incumbent).audit.displayedIds
+      const after = memoryView(bank, context, diagnosis.policy).audit.displayedIds
+      return JSON.stringify(before) === JSON.stringify(after)
+    })) {
+      summary.status = 'no_retrieval_change'
       return
     }
-    summary.selected = winner
+    if (!validation.length) {
+      summary.status = 'awaiting_validation'
+      return
+    }
     await record()
-    const checked = await evaluate('validation', validation, [{ name: 'incumbent', policy: incumbent }, winner])
-    const comparison = panelComparison(checked, 'incumbent', winner.name)
+    const arms = [{ name: 'incumbent', policy: incumbent }, { name: 'candidate', policy: diagnosis.policy }]
+    const first = await evaluate('validation', validation, arms)
+    let comparison = panelComparison(first, 'incumbent', 'candidate')
+    let decision = validationDecision(comparison, config.minimumImprovement)
+    summary.validationAtFirstLook = { candidatesPerArm: perArm, decision, comparison }
+    if (decision === 'insufficient_evidence' && maxPerArm > perArm) {
+      const extraSpend = (maxPerArm - perArm) * validation.length
+      if (summary.candidateBudgetUsed + extraSpend > config.evolutionBudget) {
+        summary.extension = 'insufficient_budget'
+      } else if (validation.some(item => item.remaining < maxPerArm)) {
+        summary.extension = 'insufficient_checkpoint_capacity'
+      } else {
+        summary.extension = 'continued'
+        const extended = await evaluate('validationExtension', validation, arms, { target: maxPerArm, resumeFrom: 'validation' })
+        comparison = panelComparison(extended, 'incumbent', 'candidate')
+        decision = validationDecision(comparison, config.minimumImprovement)
+      }
+    }
     summary.validation = comparison
-    if (!passingComparison(comparison, config.minimumImprovement)) {
-      summary.status = 'not_promoted'
+    summary.validationDecision = decision
+    if (decision !== 'candidate_better') {
+      summary.status = decision === 'incumbent_better' ? 'not_promoted' : decision
       return
     }
     await save(join(output, 'promotion.json'), {
-      schema: memoryCertificate, scope, archiveId, incumbentId: memoryPolicyId(incumbent), candidate: winner.policy,
-      candidateId: memoryPolicyId(winner.policy), minimumImprovement: config.minimumImprovement, validation: comparison,
+      schema: memoryCertificate, scope, archiveId, incumbentId: memoryPolicyId(incumbent), candidate: diagnosis.policy,
+      candidateId: memoryPolicyId(diagnosis.policy), minimumImprovement: config.minimumImprovement, validation: comparison,
     })
     summary.status = 'validated'
   } catch (error) {

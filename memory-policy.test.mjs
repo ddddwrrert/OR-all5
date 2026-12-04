@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaultMemoryPolicy, memoryView, passingComparison, policyVariants, searchContext } from './memory-policy.mjs'
+import { defaultMemoryPolicy, diagnoseMemoryPolicy, memoryView, passingComparison, searchContext } from './memory-policy.mjs'
 
 test('state retrieval fits the byte budget, retains evidence links and leaves SIM unchanged', () => {
   const context = { task: 'kernel_builder', model: 'test', benchmark: 'kernel', interface: 'select', phase: 'stalled-concentrated' }
@@ -32,11 +32,29 @@ test('phase uses measured candidate and parent distributions and reports unavail
   assert.equal(searchContext(state, rows, 'kernel_builder').phase, 'unknown')
 })
 
-test('outer-loop variants respond to measured failures and promotion rejects group regression or reused runs', () => {
-  const decision = { checkpoint: 'dev', tried: true, valid: 2, improved: false, proposed: 0.25 }
-  assert.deepEqual(policyVariants(defaultMemoryPolicy, [{ decisions: [decision, decision] }]), [
-    { ...defaultMemoryPolicy, contrast: true }, { ...defaultMemoryPolicy, recallTried: true },
-  ])
+test('a single offline challenger is grounded in scored trial history and available source evidence', () => {
+  const trial = {
+    screen: { trial: 'blend' }, variants: [{ id: 'blend', parentPolicy: { uniformShare: 0.25 } }],
+    observations: [{ role: 'trial', evidence: { valid: 2, best: { fitness: 1 } }, bestBefore: { fitness: 1 } }],
+  }
+  const bank = [
+    { id: 1, uniformShare: 0.25, measurements: trial.observations },
+    { id: 2, measurements: [{ evidence: { valid: 1, best: { fitness: 2 } }, bestBefore: { fitness: 1 } }] },
+  ]
+  const first = { ...trial, round: 1 }
+  const second = { ...trial, round: 2 }
+  assert.equal(diagnoseMemoryPolicy(defaultMemoryPolicy, [], bank), null)
+  assert.equal(diagnoseMemoryPolicy(defaultMemoryPolicy, [{ runId: 'dev', rounds: [first] }], bank.slice(0, 1)), null)
+  assert.deepEqual(diagnoseMemoryPolicy(defaultMemoryPolicy, [{ runId: 'dev', rounds: [first] }], bank), {
+    policy: { ...defaultMemoryPolicy, contrast: true }, diagnosis: 'unproductive_scored_trial', runId: 'dev', rounds: [1], sourceIds: [2, 1],
+  })
+  assert.deepEqual(diagnoseMemoryPolicy(defaultMemoryPolicy, [{ runId: 'dev', rounds: [first, second] }], bank), {
+    policy: { ...defaultMemoryPolicy, recallTried: true }, diagnosis: 'repeated_unproductive_setting',
+    runId: 'dev', rounds: [1, 2], uniformShare: 0.25, sourceIds: [1],
+  })
+})
+
+test('promotion rejects group regression or reused runs', () => {
   const success = { runId: 'one', phase: 'stalled', incumbentCycles: 12, candidateCycles: 10 }
   assert.equal(passingComparison([success], 1), true)
   assert.equal(passingComparison([success, success], 0), false)

@@ -18,15 +18,19 @@ node "$KIT/or-all.mjs" init '{"model":"YOUR_DSH_MODEL","benchmark":"kernel_build
 
 ## 消融与外环
 
-外环沿用 Kernel Builder 的托管 `blend-uniform` 父代选择实验。按 OR-all5 的正常流程运行若干互相独立的任务副本，初始化时省略 `memorySource`，每个副本在 `confirm` 后保存整个任务目录。每个检查点须保留配置指定的候选额度。使用同一任务、模型、接口及数据划分。将开发与验证目录分别填进 [memory.example.json](memory.example.json) 的副本。源 SIM 可以来自已结束的 OR-all5 运行，也可使用具备整数 ID 的 OR-all4 导出。源运行和验证运行分开准备。每条命令使用一个新输出目录。
+外环沿用 Kernel Builder 的托管 `blend-uniform` 父代选择实验。使用同一任务、模型、接口及数据划分，把目录填进 [memory.example.json](memory.example.json) 的副本。源 SIM 可以来自已结束的 OR-all5 运行，也可使用具备整数 ID 的 OR-all4 导出。每条命令使用一个新输出目录。
 
 ```sh
 node "$KIT/memory-evolution.mjs" memory-experiment.json ablation
 node "$KIT/memory-evolution.mjs" memory-experiment.json evolve
 ```
 
-- `ablation` 从每个开发检查点分出无源记忆、完整源记忆、等字节上限的最近记录、状态检索四组。源 SIM 只注入隔离的 proposer 请求。`summary.json` 给出逐检查点的 `bestCycles` 对照，各组目录记录每轮展示和引用的记忆。
-- `evolve` 先收集现有规则的开发轨迹。试验有有效评分却未刷新最好成绩时，可以生成优先并列支持与反面证据的变体。若同一检查点重复试验过未见收益的设置，也可以生成优先回看失败试验的变体。开发阶段挑出一版，锁定后在不同来源运行的验证检查点上复跑。每组用同样数量的候选，`bestCycles` 越低越好。验证平均收益须严格超过 `minimumImprovement`，各搜索状态组的平均收益须至少为零。输出汇总计入开发和验证阶段完成的候选评估。
+- `ablation` 从 `development` 中每个可续跑的检查点分出无源记忆、完整源记忆、等字节上限的最近记录、状态检索四组。仍由 `extraCandidates` 控制每组候选数，默认 30。源 SIM 只注入隔离的 proposer 请求。`summary.json` 给出逐检查点的 `bestCycles` 对照，各组目录记录每轮展示和引用的记忆。
+- `evolve` 只读 `development` 里已确认的试验记录，阶段开销是 **0 个新增候选**。开发目录可以是已结束的旧运行，也可以是导出源 SIM 的那次运行。优先针对重复的无收益父代设置提出变体。也可以用现有的正反证据提出一个并列展示的变体。每次最多选一版。如果证据不足，或回放开发记录时发现新版取出的记忆及顺序完全相同，就结束且花 0 个候选。
+- 有入选规则后，只在 `validation` 的独立检查点上做短对照。旧版和新版从同一检查点分叉并行，先各跑 **5 个候选**。如果两边都未达到判胜门槛，就在各自的分支上再并行续跑 **5 个**，每臂累计 **10 个**。追加前确认总额度和检查点剩余容量。任一方向判胜，都要求平均收益严格超过 `minimumImprovement`，且各搜索状态组的平均收益至少为零。新版胜出才生成启用文件，第二段后仍证据不足就沿用旧规则。
+- 一对分支按较大用量扣一次预算，多个检查点的扣账相加。由 `validationCandidates`、`validationMaxCandidates` 和 `evolutionBudget` 分别设置初始每臂额度、累计每臂额度和总扣账上限，默认 **5、10、10**。验证须在已 `confirm`、未结束、未导入源 SIM 的检查点上运行，且与开发运行独立。
+- `summary.json` 的 `validationAtFirstLook` 记录第一段结果，`validation` 记录最终结果。第一段结束时，`candidateBudgetUsed` 扣 **5**，`candidateEvaluations` 记实际新增 **10**。续跑后两者累计为 **10** 和 **20**。四组消融按各臂用量相加记账。
+- 省略 `validation` 或将其设为 `[]` 时，`evolve` 只做离线诊断，可以一并省略 `runner` 和 `decision`。有候选规则时，结果为 `awaiting_validation`。
 
 验证通过时输出 `promotion.json`。在另一个使用**同一份源 SIM、同一任务配置和同一版现行检索规则**的目标运行里，完成一轮 `confirm` 后可应用。
 
@@ -34,6 +38,6 @@ node "$KIT/memory-evolution.mjs" memory-experiment.json evolve
 node "$KIT/or-all.mjs" memory-adopt /absolute/path/to/promotion.json
 ```
 
-`state.json` 的 `memoryPolicyHistory` 保留启用记录。`promotion.json` 是本地实验产物，应用时校验配置、源 SIM 指纹、现行规则和验证分数。结论适用于实测检查点。扩大到新任务或模型时需要重新评测。
+`state.json` 的 `memoryPolicyHistory` 保留启用记录。`promotion.json` 是本地实验产物，应用时校验配置、源 SIM 指纹、现行规则和验证分数。短批结论只覆盖实际测试的检查点和候选预算。要比较更长搜索视野时，可另行提高验证配置。
 
 历史的单条诊断可见性实验仍可按 [EXPERIMENTS.md](EXPERIMENTS.md) 在 OR-all5 检查点上复用。

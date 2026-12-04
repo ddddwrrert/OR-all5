@@ -134,17 +134,37 @@ export function memoryView(bank, context, settings) {
   return packageView([...chosen.values()], rootIds)
 }
 
-export function policyVariants(current, reports) {
+export function diagnoseMemoryPolicy(current, development, bank) {
   const policy = parseMemoryPolicy(current)
   if (policy.mode !== 'state') throw new Error('Start memory evolution from a state retrieval policy.')
-  const decisions = reports.flatMap(report => report.decisions)
-  const unproductive = decisions.some(item => item.tried && item.valid > 0 && !item.improved)
-  const repeated = decisions.some((item, index) => item.tried && decisions.slice(0, index).some(earlier =>
-    earlier.checkpoint === item.checkpoint && earlier.tried && earlier.proposed === item.proposed && !earlier.improved))
-  const variants = []
-  if (unproductive && !policy.contrast) variants.push({ ...policy, contrast: true })
-  if (repeated && !policy.recallTried) variants.push({ ...policy, recallTried: true })
-  return variants
+  const sourceOutcomes = bank.map(entry => ({ id: entry.id, share: entry.uniformShare, improved: improvement(entry) }))
+  let contrastEvidence = null
+  for (const { runId, rounds } of development) {
+    const unproductive = new Map()
+    for (const round of rounds) {
+      const share = round.variants.find(item => item.id === round.screen?.trial)?.parentPolicy?.uniformShare
+      const measured = round.observations.filter(item => item.role === 'trial' && !item.capExceeded)
+      const improved = improvement({ measurements: measured })
+      if (!Number.isFinite(share) || improved === null) continue
+      const previous = unproductive.get(share)
+      const sourceFailure = sourceOutcomes.find(item => item.share === share && item.improved === false)
+      if (!policy.recallTried && previous !== undefined && sourceFailure) {
+        return { policy: { ...policy, recallTried: true }, diagnosis: 'repeated_unproductive_setting',
+          runId, rounds: [previous, round.round], uniformShare: share, sourceIds: [sourceFailure.id] }
+      }
+      if (!improved) {
+        unproductive.set(share, round.round)
+        contrastEvidence ??= { runId, rounds: [round.round] }
+      }
+    }
+  }
+  const gain = sourceOutcomes.find(item => item.improved === true)
+  const noGain = sourceOutcomes.find(item => item.improved === false)
+  if (!policy.contrast && contrastEvidence && gain && noGain) {
+    return { policy: { ...policy, contrast: true }, diagnosis: 'unproductive_scored_trial',
+      ...contrastEvidence, sourceIds: [gain.id, noGain.id] }
+  }
+  return null
 }
 
 export function passingComparison(record, minimumImprovement) {

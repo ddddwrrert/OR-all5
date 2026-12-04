@@ -1,6 +1,6 @@
 # OR-all5 流程图
 
-内环将试验写入 SIM，外环用独立检查点审核记忆检索规则。
+先并行验证各 5 个候选，证据不足时在原分支各补 5 个，整组最多扣 10。
 
 ```mermaid
 ---
@@ -35,10 +35,10 @@ flowchart TB
   subgraph outer["外环 · 检索进化"]
     direction LR
     audit["检索审计<br/>展示、引用与结果"]
-    develop["开发检查点<br/>诊断失败并生成规则变体"]
-    validate["独立检查点<br/>等预算比较 bestCycles"]
+    develop["离线读已有试验<br/>最多提出一版 · 0 个新候选"]
+    validate["先并行各跑 5 个<br/>证据不足各补 5 个<br/>一对最多扣 10"]
     promote["验证通过<br/>确认后启用新版规则"]
-    audit -->|开发轨迹| develop
+    audit -->|已评分记录| develop
     develop -->|锁定候选规则| validate
     validate -->|达标的对照结果| promote
   end
