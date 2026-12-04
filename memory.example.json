@@ -1,0 +1,24 @@
+{
+  "model": "YOUR_DSH_MODEL",
+  "runner": [
+    "node",
+    "/absolute/path/to/deepseek-harness/apps/cli/lib/bin.js",
+    "--profile",
+    "headless",
+    "--patch",
+    "/absolute/path/to/OR-all5/experiment-headless.patch.yml",
+    "-"
+  ],
+  "sourceSim": "/absolute/path/to/source-sim.json",
+  "output": "memory-output",
+  "development": ["/absolute/path/to/development-checkpoint"],
+  "validation": ["/absolute/path/to/independent-validation-checkpoint"],
+  "extraCandidates": 30,
+  "roundCandidates": 10,
+  "minimumImprovement": 0,
+  "incumbent": { "mode": "state", "bytes": 4096, "contrast": false, "recallTried": false },
+  "decision": {
+    "decisionEndpoint": "https://YOUR_ENDPOINT/v1/chat/completions",
+    "decisionKeyEnv": "OR_ALL5_DECISION_API_KEY"
+  }
+}

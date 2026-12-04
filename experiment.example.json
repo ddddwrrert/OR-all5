@@ -1,0 +1,29 @@
+{
+  "model": "YOUR_DSH_MODEL",
+  "runner": [
+    "node",
+    "/absolute/path/to/deepseek-harness/apps/cli/lib/bin.js",
+    "--profile",
+    "headless",
+    "--patch",
+    "/absolute/path/to/OR-all5/experiment-headless.patch.yml",
+    "-"
+  ],
+  "sourceSim": "/absolute/path/to/old-sim-export.json",
+  "diagnosisId": 17,
+  "output": "experiment-output",
+  "extraCandidates": 30,
+  "roundCandidates": 10,
+  "probeRoundCandidates": 5,
+  "windowCandidates": 15,
+  "recentCandidates": 5,
+  "minValidCandidates": 3,
+  "minParents": 3,
+  "concentrated": 0.45,
+  "dispersed": 0.36,
+  "direction1": {
+    "decisionEndpoint": "https://YOUR_ENDPOINT/v1/chat/completions",
+    "decisionKeyEnv": "OR_ALL4_DECISION_API_KEY",
+    "replayCandidates": 5
+  }
+}

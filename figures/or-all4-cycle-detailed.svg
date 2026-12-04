@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1320" viewBox="0 0 1760 1320" role="img" aria-labelledby="chart-title chart-desc">
+<title id="chart-title">OR-all4 在 Organon 中的单题搜索循环</title>
+<desc id="chart-desc">固定模型和评估器，共享种群，总预算 100 个候选。提议后在相同父候选池检查可计算的选择行为，再初筛至多一个新策略。热切验证后读 SIM，决定采纳、撤回或证据不足而暂缓，确认下一批生效版本。暂缓记录保留重试条件。未采纳试验也保存实测摘要。诊断修订另行保存，引用原诊断及本次试验。两类记录均可随策略迁移。结束时报告历史最佳有效分数。</desc>
+<defs>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8.5" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 5 L0 10 Z" fill="#465c74"/></marker>
+  <marker id="memoryArrow" markerWidth="10" markerHeight="10" refX="8.5" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 5 L0 10 Z" fill="#167468"/></marker>
+  <style>
+    text{font-family:'Microsoft YaHei','Noto Sans CJK SC',sans-serif;fill:#193149}
+    .hero{font-size:48px;font-weight:700}.subtitle{font-size:23px;fill:#485f75}
+    .meta{font-size:20px;font-weight:600}.panelTitle{font-size:24px;font-weight:700}
+    .panelHint{font-size:18px;fill:#4e657c}.cardTitle{font-size:22px;font-weight:700}
+    .body{font-size:17.5px}.number{font-size:16px;font-weight:700;fill:white}
+    .command{font-family:Consolas,'Microsoft YaHei',monospace;font-size:17px}
+    .small{font-size:17px;fill:#465e75}.edgeText{font-size:17px;fill:#16665d;font-weight:600}
+    .railTitle{font-size:24px;font-weight:700}.flow,.plain,.read,.write,.optional{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2.7}
+    .flow,.plain{stroke:#465c74}.flow{marker-end:url(#arrow)}
+    .read,.write{stroke:#167468;marker-end:url(#memoryArrow)}.read{stroke-dasharray:7 5}
+    .optional{stroke:#5b6c80;stroke-dasharray:5 5;marker-end:url(#arrow)}
+    .under{fill:none;stroke:white;stroke-width:8;stroke-linecap:round}
+  </style>
+</defs>
+<rect x="0" y="0" width="1760" height="1320" rx="0" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="50" y="73" class="hero" >OR-all4 在 Organon 中的完整搜索循环</text>
+<text x="52" y="112" class="subtitle" >分开保存试跑实测与诊断修订，两者可随 SIM 迁移</text>
+<rect x="50" y="134" width="1660" height="51" rx="11" fill="#edf3fa" stroke="#d4e0eb" stroke-width="1.5"/>
+<text x="71" y="166" class="meta" >单题 · 固定任务模型和评估器 · 所有策略共用种群 · 总预算 100 个新增候选</text>
+<rect x="49" y="208" width="1150" height="226" rx="17" fill="#f7f9fc" stroke="#dce4ee" stroke-width="1.5"/>
+<text x="71" y="248" class="panelTitle" >第一阶段  提议与初筛</text>
+<text x="380" y="248" class="panelHint" >首轮先用原策略跑一个短批，收集反馈并确认其版本</text>
+<rect x="49" y="460" width="1150" height="270" rx="17" fill="#f7f9fc" stroke="#dce4ee" stroke-width="1.5"/>
+<text x="71" y="500" class="panelTitle" >第二阶段  热替换与验证</text>
+<text x="380" y="500" class="panelHint" >在同一个 DSH 会话和任务目录里运行</text>
+<rect x="49" y="755" width="1150" height="293" rx="17" fill="#f7f9fc" stroke="#dce4ee" stroke-width="1.5"/>
+<text x="71" y="795" class="panelTitle" >第三阶段  筛选与策略交接</text>
+<text x="380" y="795" class="panelHint" >比较已有证据，决定下一段搜索实际使用的策略</text>
+<path d="M418 345 H452" class="flow" />
+<path d="M799 345 H833" class="flow" />
+<path d="M1006 414 V529" class="flow" />
+<path d="M993 515 H1019" class="under" />
+<path d="M250 530 V515 H1112 V529" class="optional" />
+<path d="M834 618 H800" class="flow" />
+<path d="M453 618 H419" class="flow" />
+<path d="M163 696 V737 H60 V882 H71" class="flow" />
+<path d="M418 907 H452" class="flow" />
+<path d="M799 907 H833" class="flow" />
+<path d="M1006 1023 V1073 H780 V1103" class="flow" />
+<path d="M680 1139 H32 V372 H71" class="flow" />
+<path d="M881 1139 H1153" class="flow" />
+<path d="M248 696 V716 H1319" class="flow" />
+<path d="M1320 317 H1230 V271 H222 V279" class="read" />
+<path d="M1253 792 V397" class="under"/>
+<path d="M1320 397 H1253 V811 H243 V826" class="read" />
+<path d="M1284 810 V440" class="under"/>
+<path d="M1180 962 H1284 V440 H1319" class="write" />
+<text x="750" y="504" class="small">可选：同轮有额度可再开一批</text>
+<rect x="72" y="280" width="346" height="134" rx="13" fill="#fffdf7" stroke="#b7a171" stroke-width="1.5"/>
+<rect x="86" y="294" width="31" height="27" rx="6" fill="#724d11" stroke="none" stroke-width="1.5"/>
+<text x="101.5" y="314" class="number" text-anchor="middle">01</text>
+<text x="128" y="316" class="cardTitle" >读反馈与 SIM</text>
+<text x="88" y="341" class="command" fill="#724d11">proposer</text>
+<text x="88" y="367" class="body" >查看分数、失败轨迹和种群变化</text>
+<text x="88" y="391" class="body" >一起读旧判断、试验摘要和后续修订</text>
+<rect x="453" y="280" width="346" height="134" rx="13" fill="#fffdf7" stroke="#b7a171" stroke-width="1.5"/>
+<rect x="467" y="294" width="31" height="27" rx="6" fill="#724d11" stroke="none" stroke-width="1.5"/>
+<text x="482.5" y="314" class="number" text-anchor="middle">02</text>
+<text x="509" y="316" class="cardTitle" >登记多个策略改法</text>
+<text x="469" y="341" class="command" fill="#724d11">propose</text>
+<text x="469" y="367" class="body" >逐个写下改法、理由和预测</text>
+<text x="469" y="391" class="body" >说明用什么证据验证，并列出比较依据</text>
+<rect x="834" y="280" width="346" height="134" rx="13" fill="#fffdf7" stroke="#b7a171" stroke-width="1.5"/>
+<rect x="848" y="294" width="31" height="27" rx="6" fill="#724d11" stroke="none" stroke-width="1.5"/>
+<text x="863.5" y="314" class="number" text-anchor="middle">03</text>
+<text x="890" y="316" class="cardTitle" >行为检查与批前初筛</text>
+<text x="850" y="341" class="command" fill="#724d11">behavior → screen</text>
+<text x="850" y="367" class="body" >同一父候选池计算选择概率</text>
+<text x="850" y="391" class="body" >检查花 0 候选，最多放行一个试跑</text>
+<rect x="834" y="530" width="346" height="166" rx="13" fill="#f6faff" stroke="#8daac8" stroke-width="1.5"/>
+<rect x="848" y="544" width="31" height="27" rx="6" fill="#24567b" stroke="none" stroke-width="1.5"/>
+<text x="863.5" y="564" class="number" text-anchor="middle">04</text>
+<text x="890" y="566" class="cardTitle" >热替换并核对版本</text>
+<text x="850" y="591" class="command" fill="#24567b">evolve_define / evolve_activate</text>
+<text x="850" y="617" class="body" >试新策略时激活，沿用时跳过切换</text>
+<text x="850" y="641" class="body" >用 evolve_plugins 核对目标槽位</text>
+<text x="850" y="665" class="body" >激活未成功时先排查，再跑候选</text>
+<rect x="453" y="530" width="346" height="166" rx="13" fill="#f6faff" stroke="#8daac8" stroke-width="1.5"/>
+<rect x="467" y="544" width="31" height="27" rx="6" fill="#24567b" stroke="none" stroke-width="1.5"/>
+<text x="482.5" y="564" class="number" text-anchor="middle">05</text>
+<text x="509" y="566" class="cardTitle" >用同一种群跑短批</text>
+<text x="469" y="591" class="command" fill="#24567b">open → evolve_run</text>
+<text x="469" y="617" class="body" >每次调用只用一个生效策略</text>
+<text x="469" y="641" class="body" >沿用评分与淘汰规则</text>
+<text x="469" y="665" class="body" >每个新增候选只计一次总预算</text>
+<rect x="72" y="530" width="346" height="166" rx="13" fill="#f6faff" stroke="#8daac8" stroke-width="1.5"/>
+<rect x="86" y="544" width="31" height="27" rx="6" fill="#24567b" stroke="none" stroke-width="1.5"/>
+<text x="101.5" y="564" class="number" text-anchor="middle">06</text>
+<text x="128" y="566" class="cardTitle" >读取实测并记账</text>
+<text x="88" y="591" class="command" fill="#24567b">observe</text>
+<text x="88" y="617" class="body" >记录候选 ID、最佳分前后变化</text>
+<text x="88" y="641" class="body" >按候选记分数、失败、缺失及父代</text>
+<text x="88" y="665" class="body" >中断批次也按实际新增数扣预算</text>
+<rect x="72" y="827" width="346" height="196" rx="13" fill="#fffdf7" stroke="#b7a171" stroke-width="1.5"/>
+<rect x="86" y="841" width="31" height="27" rx="6" fill="#724d11" stroke="none" stroke-width="1.5"/>
+<text x="101.5" y="861" class="number" text-anchor="middle">07</text>
+<text x="128" y="863" class="cardTitle" >读 SIM 并复核试验</text>
+<text x="88" y="888" class="command" fill="#724d11">selector</text>
+<text x="88" y="914" class="body" >对照批前预测、实测和类似试验</text>
+<text x="88" y="938" class="body" >先看改动是否缓解目标问题</text>
+<text x="88" y="962" class="body" >再看评分、有效率及其他副作用</text>
+<text x="88" y="986" class="body" >用本轮实测复核引用的旧诊断</text>
+<rect x="453" y="827" width="346" height="196" rx="13" fill="#fffdf7" stroke="#b7a171" stroke-width="1.5"/>
+<rect x="467" y="841" width="31" height="27" rx="6" fill="#724d11" stroke="none" stroke-width="1.5"/>
+<text x="482.5" y="861" class="number" text-anchor="middle">08</text>
+<text x="509" y="863" class="cardTitle" >决定采纳、撤回或暂缓</text>
+<text x="469" y="888" class="command" fill="#724d11">select</text>
+<text x="469" y="914" class="body" >采纳新策略，或恢复旧策略</text>
+<text x="469" y="938" class="body" >暂缓时记录缺什么证据、何时重试</text>
+<text x="469" y="962" class="body" >修订时引用旧判断和本轮候选</text>
+<rect x="834" y="827" width="346" height="196" rx="13" fill="#f7f9fc" stroke="#95a5b8" stroke-width="1.5"/>
+<rect x="848" y="841" width="31" height="27" rx="6" fill="#435c76" stroke="none" stroke-width="1.5"/>
+<text x="863.5" y="861" class="number" text-anchor="middle">09</text>
+<text x="890" y="863" class="cardTitle" >执行并确认策略交接</text>
+<text x="850" y="888" class="command" fill="#435c76">evolve_plugins → confirm</text>
+<text x="850" y="914" class="body" >核对实际生效的插件、版本和槽位</text>
+<text x="850" y="938" class="body" >未采纳的试验也保存实测摘要</text>
+<text x="850" y="962" class="body" >诊断修订另存，引用旧判断和实测</text>
+<text x="850" y="986" class="body" >本轮找到的解继续按原规则竞争</text>
+<rect x="1320" y="251" width="390" height="235" rx="13" fill="#edf8f4" stroke="#77aa9d" stroke-width="1.5"/>
+<text x="1341" y="286" class="railTitle" >自我改进记忆  SIM</text>
+<text x="1342" y="322" class="body" >采纳的改动与实测结果</text>
+<text x="1342" y="350" class="body" >未采纳试验的实测摘要</text>
+<text x="1342" y="378" class="body" >诊断修订及它引用的两条证据</text>
+<text x="1342" y="406" class="body" >模型、基准、任务与轮次</text>
+<text x="1342" y="454" class="small" >实测摘要与诊断修订均可迁移</text>
+<rect x="1320" y="549" width="390" height="220" rx="13" fill="#f0f5fb" stroke="#8fa7bf" stroke-width="1.5"/>
+<text x="1341" y="585" class="railTitle" >原始搜索与试验历史</text>
+<text x="1342" y="622" class="body" >候选代码、评估输出和分数</text>
+<text x="1342" y="650" class="body" >失败记录、父子关系与种群状态</text>
+<text x="1342" y="678" class="body" >撤回和暂缓的完整试验留在这里</text>
+<text x="1342" y="704" class="body" >下轮可查暂缓原因和重试条件</text>
+<text x="1342" y="728" class="small" >供提议和筛选回查原始证据</text>
+<rect x="1320" y="827" width="390" height="195" rx="13" fill="#fff8e9" stroke="#b7a171" stroke-width="1.5"/>
+<text x="1341" y="864" class="railTitle" >预算记账示例</text>
+<text x="1342" y="901" class="body" >原策略已累计生成 30 个候选</text>
+<text x="1342" y="927" class="body" >初筛后，下一批用新策略试 3 个</text>
+<text x="1342" y="953" class="body" >实际新增 3 个，总消耗 33 个</text>
+<text x="1342" y="979" class="body" >剩余 67 个，筛选后再决定怎么用</text>
+<rect x="680" y="1104" width="201" height="69" rx="13" fill="#fff5df" stroke="#b7a171" stroke-width="1.5"/>
+<text x="700" y="1147" class="panelTitle" >继续搜索？</text>
+<text x="294" y="1165" class="small" >继续时使用已确认的策略</text>
+<text x="964" y="1127" class="small" >停止或预算用完</text>
+<rect x="1154" y="1100" width="556" height="92" rx="13" fill="#edf3fa" stroke="#95a5b8" stroke-width="1.5"/>
+<text x="1174" y="1136" class="cardTitle" >搜索结束</text>
+<text x="1174" y="1165" class="body" >报告同一道题的历史最佳有效分数，无留出集时直接使用</text>
+<path d="M55 1244 H104" class="flow" />
+<text x="115" y="1250" class="small" >执行流程</text>
+<path d="M256 1244 H305" class="read" />
+<text x="316" y="1250" class="small" >读取 SIM</text>
+<path d="M473 1244 H522" class="write" />
+<text x="533" y="1250" class="small" >确认后写入 SIM</text>
+<text x="710" y="1250" class="small" >试跑发现的解照常进入种群筛选</text>
+</svg>
