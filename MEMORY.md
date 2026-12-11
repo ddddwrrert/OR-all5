@@ -16,6 +16,10 @@ node "$KIT/or-all.mjs" init '{"model":"YOUR_DSH_MODEL","benchmark":"kernel_build
 
 默认按任务、模型和搜索状态匹配源记录。搜索状态来自最近 15 和 5 个候选的改进、有效评分数以及当前父代最大选择概率。无法确定状态时保留 `unknown`，仍可按任务、模型与时序匹配。检索带上诊断所引用的证据，并在统一的紧凑 JSON 表示上计量 UTF-8 字节。`recent` 与 `state` 使用同一个字节上限，模型实际 token 数取决于所用 tokenizer。`full` 显示整份紧凑化证据。`none` 隐藏源 SIM。以上策略可在 `init` 的 `memoryPolicy` 字段指定。
 
+跨模型迁入时，每条记忆带 `memoryClass`。`search-state` 是原 run 的分数、父代份额和搜索阶段；`harness-fault` 是评估结果里的 `timeout_reported` 或 `error_reported`。模型与源记录不同时，只放行 `harness-fault`，并去掉其中的分数和搜索状态，避免原 run 的状态进入从零开始的新 run。写入时每条记忆单独记下 `model`、`benchmark`、`task` 和 `round`。`prediction` 只保留试验前的预测；`fulfillment` 另记本轮评估、是否提高，以及结构故障信号。
+
+检索时按这两栏和出处降权。同模型同基准标为 `high`，预测和兑现可以直接用。换模型、不换基准标为 `mechanism`：机制文字可作参考，参数、适应度和兑现里的 `improved` 不进入上下文。模型和基准都不同标为 `prior`，只保留出处、预测和兑现；本 run 在同模型、同基准、同任务上写出引用该条且带兑现记录的新记忆之后，机制部分才改为 `verified-prior`。同模型、换基准标为 `benchmark-shift`，记录仍可读，但不算本 run 的经验。
+
 ## 消融与外环
 
 外环沿用 Kernel Builder 的托管 `blend-uniform` 父代选择实验。使用同一任务、模型、接口及数据划分，把目录填进 [memory.example.json](memory.example.json) 的副本。源 SIM 可以来自已结束的 OR-all5 运行，也可使用具备整数 ID 的 OR-all4 导出。每条命令使用一个新输出目录。

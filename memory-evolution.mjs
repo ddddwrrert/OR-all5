@@ -2,7 +2,7 @@ import { mkdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cloneCheckpoint, metrics, run, save, stateOf, stripPaths } from './experiment.mjs'
-import { defaultMemoryPolicy, diagnoseMemoryPolicy, memoryBankId, memoryCertificate, memoryPolicyId, memoryView,
+import { admitMemory, defaultMemoryPolicy, diagnoseMemoryPolicy, memoryBankId, memoryCertificate, memoryPolicyId, memoryView,
   parseMemoryPolicy, passingComparison, searchContext } from './memory-policy.mjs'
 import { candidateOrdinals } from './plugins/dsh-evolve-loop/src/candidates.js'
 import { readPopulation } from './plugins/dsh-evolve-loop/src/population.js'
@@ -83,7 +83,9 @@ async function main() {
     Object.entries(scope).every(([key, value]) => item.scope[key] === value)) && scope.model === config.model,
   'Supply independent source runs in the same task and model scope, with separate development and validation runs.')
   const source = await read(resolve(base, config.sourceSim))
-  const bank = stripPaths(source.memory)
+  const bank = admitMemory(stripPaths(source.memory), scope, {
+    model: source.config?.model, benchmark: source.config?.benchmark, task: source.taskName,
+  })
   assert(Array.isArray(bank) && bank.length > 0, 'sourceSim needs a nonempty memory array.')
   assert(bank.every(entry => !entry.interface || entry.interface === scope.interface), 'Source SIM has an incompatible interface.')
   assert(!(evolving ? validation : development).some(item => item.runId === source.originRunId),

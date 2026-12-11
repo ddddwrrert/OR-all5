@@ -204,6 +204,8 @@ To carry a revised diagnosis forward, add `"diagnosisRevision":{"memoryRef":3,"e
 
 For later transfer, use `export <new file>` after finalization and pass that file as the second argument to `init` in a fresh compatible task. This carries the retained provider definitions and SIM, including adopted edits, unadopted trial summaries, and diagnosis revisions. OR-all5 can also initialize from compatible OR-all4 or OR-all2 transfers. Use `memorySource` in the `init` configuration to carry the evidence alone. Activate imported provider definitions before the first incumbent chunk when using the full transfer path.
 
+On confirm, each memory record stores `model`, `benchmark`, `task`, and `round` on their own. `prediction` stays the claim registered before the trial. `fulfillment` is a separate record of the assessment, whether fitness improved, and any evaluator timeout or error signal. When the source model differs from the target, init keeps only `harness-fault` memories (a timeout or reported evaluator error) and drops scores, parent shares, and search phase. The proposer then sees `high` trust for the same model and benchmark, `mechanism` when only the model changes, `prior` when both change until this run writes a fulfillment that cites the memory, and `benchmark-shift` when only the benchmark changes.
+
 ### Step 9. (ALE-Bench tasks only) Get the final score
 
 For ALE-Bench tasks, the score during the search is on the public test cases. When the run is finished, score its best candidate on the hidden test cases:

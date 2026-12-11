@@ -4,7 +4,7 @@ import { basename, join, resolve } from 'node:path'
 import { BASELINE_ID, candidateId, candidateOrdinals } from './plugins/dsh-evolve-loop/src/candidates.js'
 import { merit, readPopulation } from './plugins/dsh-evolve-loop/src/population.js'
 import { checkParentBehavior, defaultParentPolicy, makeParentProvider, parentSnapshot, parseParentPolicy } from './parent-behavior.mjs'
-import { memoryBankId, memoryCertificate, memoryPolicyId, memoryView, parseMemoryPolicy, passingComparison, searchContext } from './memory-policy.mjs'
+import { admitMemory, classifyMemory, fulfillmentRecord, memoryBankId, memoryCertificate, memoryPolicyId, memoryView, parseMemoryPolicy, passingComparison, searchContext } from './memory-policy.mjs'
 
 const task = process.cwd()
 const root = join(task, 'run', 'or-all')
@@ -154,7 +154,9 @@ async function init(raw, transferPath) {
       || archive.memory.some(entry => entry.interface && entry.interface !== config.interface))) {
     throw new Error('Source SIM requires a memory array and a compatible interface.')
   }
-  const memory = normalizeMemoryIds(archive?.memory ?? [])
+  const memory = admitMemory(normalizeMemoryIds(archive?.memory ?? []), config, {
+    model: archive?.config?.model, benchmark: archive?.config?.benchmark, task: archive?.taskName,
+  })
   memoryView(memory, config, { mode: 'full' })
   return {
     schema: stateSchema, runId: randomUUID(), config, spent: warmup.ids.length, rounds: [], pending: null, finalized: false, proposerReviewed: false,
@@ -409,7 +411,10 @@ async function confirm(state, raw) {
   state.retained.parentPolicy = parentPolicy
   state.retained.snapshot = active
   const { diagnosisRevision: revision, ...selection } = round.selection
-  const provenance = { ...state.config, task: state.taskName, round: round.round }
+  const provenance = {
+    model: state.config.model, benchmark: state.config.benchmark, split: state.config.split,
+    interface: state.config.interface, task: state.taskName, round: round.round,
+  }
   const trials = round.observations.filter(item => item.role === 'trial')
   if (trials.length) {
     const { id: proposalId, problem, edit, prediction, memoryRefs } = variantOf(state, round.screen.trial)
@@ -418,16 +423,21 @@ async function confirm(state, raw) {
     const measurements = trials.map(({ evidence, bestBefore, outcome, results, limit, capExceeded }) => ({
       evidence, bestBefore, results, limit, capExceeded, ...(selected ? { outcome } : {}),
     }))
-    const observed = { id, ...provenance, proposalId, measurements, behavior,
+    const fulfillment = fulfillmentRecord({ ...provenance, assessment: selection.assessment, measurements })
+    const observed = { id, ...provenance, proposalId, measurements, behavior, prediction, fulfillment,
       searchContext: round.memoryAccess?.context, uniformShare: variantOf(state, proposalId).parentPolicy?.uniformShare }
-    state.memory.push(selected
+    const trialEntry = selected
       ? { ...selected, ...observed, selection, activeStrategy: active }
-      : { ...observed, kind: 'trial_summary', problem, edit, prediction, memoryRefs, assessment: selection.assessment })
+      : { ...observed, kind: 'trial_summary', problem, edit, memoryRefs, assessment: selection.assessment }
+    trialEntry.memoryClass = classifyMemory(trialEntry)
+    state.memory.push(trialEntry)
     if (revision) {
-      state.memory.push({
+      const revisionEntry = {
         id: nextMemoryId(state.memory), kind: 'diagnosis_revision', ...provenance,
-        ...revision, evidenceRef: id, problem, searchContext: observed.searchContext,
-      })
+        ...revision, evidenceRef: id, problem, prediction, fulfillment, searchContext: observed.searchContext,
+      }
+      revisionEntry.memoryClass = classifyMemory(revisionEntry, new Map([[trialEntry.id, trialEntry]]))
+      state.memory.push(revisionEntry)
     }
   }
   state.rounds.push({ ...round, retained: { providers: definitions, parentPolicy, snapshot: active } })
@@ -516,8 +526,8 @@ async function main() {
         if (state.pending) throw new Error('Finish the current round before proposing again.')
         await current(state)
         const context = searchContext(state, await readPopulation(join(task, 'run')), state.taskName)
-        const view = memoryView(state.memory.slice(0, state.inheritedMemoryCount), context, state.memoryPolicy)
-        const localMemory = memoryView(state.memory.slice(state.inheritedMemoryCount), context, { mode: 'full' }).entries
+        const view = memoryView(state.memory.slice(0, state.inheritedMemoryCount), context, state.memoryPolicy, state.memory)
+        const localMemory = memoryView(state.memory.slice(state.inheritedMemoryCount), context, { mode: 'full' }, state.memory).entries
         state.proposerMemory = { ...view.audit, localIds: localMemory.map(entry => entry.id) }
         state.proposerReviewed = true
         result = { config: state.config, nextRound: state.rounds.length + 1, remaining: ceiling - state.spent,
